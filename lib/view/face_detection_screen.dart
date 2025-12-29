@@ -1,15 +1,18 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:io' as io;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
-import 'package:image_recognizer/model/face_registry.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:image_recognizer/helper/cordinates_translator.dart';
 import 'package:image_recognizer/helper/face_painter.dart';
 import 'package:image_recognizer/helper/face_recognition.dart';
+import 'package:image_recognizer/model/face_registry.dart';
 import 'package:image_recognizer/view/face_registry_dialog.dart';
-import 'dart:ui' as ui;
+import 'package:image_recognizer/view/live_camera_screen.dart';
 
 class FaceDetectionScreen extends StatefulWidget {
   const FaceDetectionScreen({super.key});
@@ -27,7 +30,7 @@ class _FaceDetectionScreenState extends State<FaceDetectionScreen> {
   Size? _imageActualSize;
   int resizeImageWidth = 400;
 
-  Future<List<Face>> detectFaces(File imageFile) async {
+  Future<List<Face>> detectFaces(io.File imageFile) async {
     final inputImage = InputImage.fromFile(imageFile);
     final List<Face> faces = await faceDetector.processImage(inputImage);
     return faces;
@@ -44,26 +47,77 @@ class _FaceDetectionScreenState extends State<FaceDetectionScreen> {
       isProcessing = true;
     });
     recognizedFaces.clear();
-    final imageFile = await imagePicker.pickImage(source: source);
-    if (imageFile != null) {
-      // detect faces
-      final List<Face> faces = await detectFaces(File(imageFile.path));
-      final image = await img.decodeImageFile(imageFile.path);
-      // if (image != null) return;
-      for (final face in faces) {
-        // crop image and generate facial vector
-        final facialVector = await faceRecognition.recognizeFace(image!, face);
-        final faceDetail = FaceRegistry.findFromList(facialVector, face.boundingBox);
-        if (faceDetail != null) recognizedFaces.add(faceDetail);
-      }
 
+    try {
+      final imageFile = await imagePicker.pickImage(source: source);
+      if (imageFile != null) {
+        if (kIsWeb) {
+          // For web, we need to handle differently since we can't use File directly
+          final imageBytes = await imageFile.readAsBytes();
+          final image = img.decodeImage(imageBytes);
+
+          if (image != null) {
+            // On web, face detection might not work the same way
+            // This is a simplified version for web
+            setState(() {
+              _imageActualSize = Size(image.width.toDouble(), image.height.toDouble());
+              final resizeHeight = (image.height / image.width) * resizeImageWidth;
+              _viewImage = img.copyResize(image, width: resizeImageWidth, height: resizeHeight.toInt());
+              isProcessing = false;
+            });
+
+            // Show a message that face detection is limited on web
+            if (kIsWeb && mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Face detection has limited functionality on web platforms'),
+                  duration: Duration(seconds: 3),
+                ),
+              );
+            }
+          }
+        } else {
+          // Native platform (Android/iOS)
+          final List<Face> faces = await detectFaces(io.File(imageFile.path));
+          final image = await img.decodeImageFile(imageFile.path);
+
+          if (image != null) {
+            for (final face in faces) {
+              // crop image and generate facial vector
+              final facialVector = await faceRecognition.recognizeFace(image, face);
+              final faceDetail = FaceRegistry.findFromList(facialVector, face.boundingBox);
+              if (faceDetail != null) recognizedFaces.add(faceDetail);
+            }
+
+            setState(() {
+              _imageActualSize = Size(image.width.toDouble(), image.height.toDouble());
+              final resizeHeight = (image.height / image.width) * resizeImageWidth;
+              _viewImage = img.copyResize(image, width: resizeImageWidth, height: resizeHeight.toInt());
+              isProcessing = false;
+            });
+          }
+        }
+      } else {
+        setState(() {
+          isProcessing = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error processing image: $e');
       setState(() {
-        _imageActualSize = Size(image!.width.toDouble(), image.height.toDouble());
-        final resizeHeight = (image.height / image.width) * resizeImageWidth;
-        _viewImage = img.copyResize(image, width: resizeImageWidth, height: resizeHeight.toInt());
         isProcessing = false;
       });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error processing image: $e'),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
     }
+
   }
 
   Future<ui.Image?> loadUiImage(img.Image? image) async {
@@ -89,8 +143,8 @@ class _FaceDetectionScreenState extends State<FaceDetectionScreen> {
 
   @override
   void initState() {
-    faceRecognition.loadModel();
     super.initState();
+    faceRecognition.loadModel();
   }
 
   @override
@@ -132,10 +186,13 @@ class _FaceDetectionScreenState extends State<FaceDetectionScreen> {
                           child: isProcessing ? const CircularProgressIndicator() : const Text("Please select image"));
                     }),
                 const SizedBox(height: 20),
-                ElevatedButton(
-                    style: ElevatedButton.styleFrom(shape: const RoundedRectangleBorder()),
-                    onPressed: () {
-                      showDialog(
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(shape: const RoundedRectangleBorder()),
+                      onPressed: () {
+                        showDialog(
                           context: context,
                           builder: (ctx) {
                             return Center(
@@ -146,17 +203,44 @@ class _FaceDetectionScreenState extends State<FaceDetectionScreen> {
                                   child: ListView(
                                     shrinkWrap: true,
                                     children: [
-                                      ListTile(title: const Text("Camera"), onTap: pickAndProcess),
+                                      ListTile(title: const Text("Camera"), onTap: () {
+                                        Navigator.pop(ctx);
+                                        pickAndProcess();
+                                      }),
                                       const Divider(height: 0),
-                                      ListTile(title: const Text("Album"), onTap: () => pickAndProcess(source: ImageSource.gallery)),
+                                      ListTile(title: const Text("Album"), onTap: () {
+                                        Navigator.pop(ctx);
+                                        pickAndProcess(source: ImageSource.gallery);
+                                      }),
                                     ],
                                   ),
                                 ),
                               ),
                             );
-                          });
-                    },
-                    child: const Text("Select image")),
+                          }
+                        );
+                      },
+                      child: const Text("Select image")
+                    ),
+                    const SizedBox(width: 20),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        shape: const RoundedRectangleBorder(),
+                        backgroundColor: Colors.blue,
+                      ),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (context) => const LiveCameraScreen()),
+                        );
+                      },
+                      child: const Text(
+                        "Live Camera",
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
                 if (recognizedFaces.isNotEmpty && recognizedFaces.any((faceData) => !faceData.isRecognized)) ...[
                   const SizedBox(height: 30),
                   const Text("Unknown face found... click below to save it"),

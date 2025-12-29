@@ -1,0 +1,2 @@
+/Users/balajim/Downloads/Image-recognition-app/android/app/.cxx/Debug/123j2h2c/armeabi-v7a/CMakeFiles/edit_cache.dir
+/Users/balajim/Downloads/Image-recognition-app/android/app/.cxx/Debug/123j2h2c/armeabi-v7a/CMakeFiles/rebuild_cache.dir

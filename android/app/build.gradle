@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    // ndkVersion = "26.1.10909125"
+    ndkVersion = "26.1.10909125" // Use an NDK version that exists on the system
     namespace = "com.example.image_recognizer"
     compileSdk = flutter.compileSdkVersion
     // ndkVersion = flutter.ndkVersion

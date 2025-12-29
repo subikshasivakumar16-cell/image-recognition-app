@@ -1,11 +1,9 @@
-import 'dart:ffi';
-import 'dart:typed_data';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
-import 'package:tflite_flutter/tflite_flutter.dart';
+// Conditionally import tflite_flutter only for mobile platforms
+import 'package:tflite_flutter/tflite_flutter.dart' if (dart.library.html) 'package:image_recognizer/helper/tflite_flutter_web_stub.dart';
 
 class FaceRecognition {
   final int faceNetInputImageSize = 112;
